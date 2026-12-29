@@ -3,6 +3,11 @@
 const WHATS_NEW_PENDING_KEY = 'ghostddit_whats_new_pending';
 
 const WHATS_NEW = {
+    '3.2.0': [
+        'Posts and Overview load again: Reddit started blocking the old JSON search API, so Ghostddit now reads posts from the same search data comments use, with the old method kept as a fallback.',
+        'Subreddit icons keep showing up: they are read from the search results now.',
+        'Fixed infinite scroll sometimes stopping after the first page.',
+    ],
     '3.1.0': [
         'Old Reddit support: Ghostddit now works on old.reddit.com profiles, with old-Reddit-style posts, comments and voting.',
         'Overview tab: hidden profiles now show posts and comments together in one feed, in order.',
