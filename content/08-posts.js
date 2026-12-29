@@ -191,6 +191,16 @@ function setStatus(panel, text) {
     panel.querySelector('.ghostddit-status').textContent = text || '';
 }
 
+// The observer only fires when the sentinel's visibility changes. A short
+// batch may not push it out of range, so re-observe to get a fresh reading.
+function rearmSentinel(panel) {
+    const io = panel._ghostdditObserver;
+    const sentinel = panel.querySelector('.ghostddit-sentinel');
+    if (!io || !sentinel) return;
+    io.unobserve(sentinel);
+    io.observe(sentinel);
+}
+
 function setupGalleryCard(cardEl, gallery) {
     const viewport = cardEl.querySelector('.ghostddit-gallery-viewport');
     const bgEl = cardEl.querySelector('.ghostddit-gallery-bg');
@@ -373,6 +383,8 @@ async function loadMore(myGeneration) {
             if (!afterToken) {
                 exhausted = true;
                 disconnectSentinel();
+            } else {
+                rearmSentinel(panel);
             }
             loadIconsForPosts(panel, newPosts);
         }

@@ -151,7 +151,101 @@ async function fetchPostsFromPage(username, sort, timeframe, after) {
     return { ok: true, posts, after: data?.data?.after || null };
 }
 
-async function fetchPosts(username, sort, timeframe, after) {
+// Posts come from the same /svc/shreddit/search/ partial comments use; the
+// old JSON search endpoints now answer 403 / 429.
+function postSearchUrl(username, sort, timeframe) {
+    const q = `author:"${username}"`;
+    let url = `https://www.reddit.com/svc/shreddit/search/?q=${encodeURIComponent(q)}&type=posts&sort=${encodeURIComponent(sort || 'new')}`;
+    if (sort === 'top' && timeframe) url += `&t=${encodeURIComponent(timeframe)}`;
+    return url;
+}
+
+async function fetchShredditSearchHtml(url) {
+    if (location.origin !== 'https://www.reddit.com') return fetchCommentsPageHtml(url);
+
+    const res = await fetch(url, {
+        credentials: 'include',
+        headers: { Accept: 'text/vnd.reddit.partial+html, text/html;q=0.9' },
+        cache: 'no-store'
+    });
+    if (!res.ok) throw new Error(res.status === 429 ? 'RATE_LIMITED' : `HTTP_${res.status}`);
+    return res.text();
+}
+
+function rememberSubredditIcon(root, subredditName) {
+    const name = (subredditName || '').toLowerCase();
+    if (!name || iconCache.has(name)) return;
+    const img = root.querySelector('img.shreddit-subreddit-icon__icon, img[src*="communityIcon"]');
+    const src = img && img.getAttribute('src');
+    if (!src) return;
+    const url = src.split('&amp;').join('&');
+    if (/^https:\/\//.test(url)) iconCache.set(name, url);
+}
+
+// Map a search result onto the Listing fields 08-posts.js reads (no selftext,
+// gallery or video in the HTML).
+function parsePostCards(doc) {
+    const posts = [];
+    const seen = new Set();
+
+    doc.querySelectorAll('[data-testid="search-sdui-post"]').forEach((unit) => {
+        try {
+            let ctx = {};
+            try {
+                ctx = JSON.parse(unit.getAttribute('data-faceplate-tracking-context') || '{}');
+            } catch (e) {}
+
+            const thingId = unit.getAttribute('data-thingid') || (ctx.post && ctx.post.id) || '';
+            const id = thingId.replace(/^t3_/, '');
+            if (!id || seen.has(thingId)) return;
+
+            const titleLink = unit.querySelector('a[data-testid="post-title"]');
+            const href = titleLink && titleLink.getAttribute('href');
+            if (!href) return;
+            const permalink = href.replace(/^https?:\/\/[^/]+/, '');
+
+            const counterRow = unit.querySelector('[data-testid="search-counter-row"]');
+            const numbers = counterRow
+                ? Array.from(counterRow.querySelectorAll('faceplate-number'))
+                    .map((n) => parseInt(n.getAttribute('number'), 10))
+                    .filter((n) => !Number.isNaN(n))
+                : [];
+            const ts = unit.querySelector('faceplate-timeago')?.getAttribute('ts');
+            const thumbEl = unit.querySelector('img[src^="https://"]:not(.shreddit-subreddit-icon__icon):not([src*="communityIcon"]):not([src*="profileIcon"]):not([src*="/avatars/"])');
+            const subreddit = (ctx.subreddit && ctx.subreddit.name)
+                || (permalink.match(/^\/r\/([^/]+)/) || [])[1] || '';
+
+            seen.add(thingId);
+            rememberSubredditIcon(unit, subreddit);
+            posts.push({
+                id,
+                name: thingId.startsWith('t3_') ? thingId : `t3_${id}`,
+                title: (ctx.post && ctx.post.title) || (titleLink.textContent || '').trim(),
+                subreddit,
+                permalink,
+                url: `https://www.reddit.com${permalink}`,
+                domain: `self.${subreddit}`,
+                is_self: true,
+                selftext: '',
+                over_18: !!(ctx.post && ctx.post.nsfw),
+                score: numbers[0] || 0,
+                num_comments: numbers[1] || 0,
+                created_utc: ts ? Math.floor(new Date(ts).getTime() / 1000) : null,
+                thumbnail: thumbEl ? thumbEl.getAttribute('src') : null
+            });
+        } catch (e) {
+        }
+    });
+
+    return posts;
+}
+
+async function fetchPostsFromShreddit(url) {
+    const doc = new DOMParser().parseFromString(await fetchShredditSearchHtml(url), 'text/html');
+    return { ok: true, posts: parsePostCards(doc), after: findNextSearchUrl(doc) };
+}
+
+async function fetchPostsLegacy(username, sort, timeframe, after) {
     try {
         return await fetchPostsViaBackground(username, sort, timeframe, after);
     } catch (err) {
@@ -164,6 +258,27 @@ async function fetchPosts(username, sort, timeframe, after) {
         } catch (e) {
             throw err;
         }
+    }
+}
+
+async function fetchPosts(username, sort, timeframe, after) {
+    // Shreddit cursors are full URLs; legacy `after` tokens are opaque ids.
+    if (typeof after === 'string' && after.startsWith('https://')) return fetchPostsFromShreddit(after);
+    if (after) return fetchPostsLegacy(username, sort, timeframe, after);
+
+    let shreddit = null;
+    let shredditErr = null;
+    try {
+        shreddit = await fetchPostsFromShreddit(postSearchUrl(username, sort, timeframe));
+        if (shreddit.posts.length) return shreddit;
+    } catch (e) {
+        shredditErr = e;
+    }
+    try {
+        return await fetchPostsLegacy(username, sort, timeframe, null);
+    } catch (legacyErr) {
+        if (shreddit) return shreddit;
+        throw shredditErr || legacyErr;
     }
 }
 

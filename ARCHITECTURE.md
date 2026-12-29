@@ -75,11 +75,23 @@ to the content script through chrome.runtime.sendMessage.
 
 The same pattern is used for GitHub release checks for consistency.
 
-Two flows are the exception and call `www.reddit.com` straight from the
-content script instead: comment-search pagination
+Post search prefers Reddit's own web-app search partial
+(`/svc/shreddit/search/?type=posts`, parsed by `parsePostCards` in
+content/04-messaging.js), fetched straight from `www.reddit.com` and through
+the background worker from old Reddit — the same source comment search uses.
+Reddit now answers the old JSON search endpoints (`api.reddit.com/search`,
+`search.json`) with 403 / 429 from inside extensions, so `fetchPostsLegacy`
+keeps that path only as a fallback when the search HTML fails or parses
+nothing. The search HTML also carries each subreddit's icon, which
+`rememberSubredditIcon` caches so icons don't depend on the blocked `/about`
+endpoints.
+
+Two flows call `www.reddit.com` straight from the content script instead of
+the background worker: comment-search pagination
 (content/09-comments.js `fetchCommentsPage`) and voting
-(content/04-messaging.js `shredditGraphql`). Both run on reddit.com's own
-origin, so there's no CORS boundary to cross, and both need the browser's
+(content/04-messaging.js `shredditGraphql`), plus the post-search HTML fetch
+above when the page is on `www.reddit.com`. They run on reddit.com's own
+origin, so there's no CORS boundary to cross, and they need the browser's
 real, cookie-backed Reddit session rather than the extension's own context —
 voting in particular must go out under the user's own logged-in session, not
 the background worker's.

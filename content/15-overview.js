@@ -53,16 +53,6 @@ function renderOverviewItems(panel, items) {
     flush();
 }
 
-// The observer only fires when the sentinel's visibility changes. A short
-// batch may not push it out of range, so re-observe to get a fresh reading.
-function rearmSentinel(panel) {
-    const io = panel._ghostdditObserver;
-    const sentinel = panel.querySelector('.ghostddit-sentinel');
-    if (!io || !sentinel) return;
-    io.unobserve(sentinel);
-    io.observe(sentinel);
-}
-
 async function loadOverview(myGeneration, panel) {
     if (myGeneration !== generation) return;
     if (overviewLoading || !currentUsername) return;

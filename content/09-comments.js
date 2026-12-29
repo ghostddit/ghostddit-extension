@@ -42,11 +42,13 @@ function parseCommentCards(doc) {
             const timeEl = contentWrap && contentWrap.querySelector('faceplate-timeago');
             const ts = timeEl && timeEl.getAttribute('ts');
             const createdUnix = ts ? Math.floor(new Date(ts).getTime() / 1000) : null;
+            const subredditName = (ctx.subreddit && ctx.subreddit.name) || '';
+            rememberSubredditIcon(card, subredditName);
 
             comments.push({
                 id: commentId,
                 postTitle: (ctx.post && ctx.post.title) || '',
-                subredditName: (ctx.subreddit && ctx.subreddit.name) || '',
+                subredditName,
                 permalink,
                 postPermalink,
                 bodyHtml: commentBodyHtml(bodyEl),
@@ -60,7 +62,7 @@ function parseCommentCards(doc) {
     return comments;
 }
 
-function findNextCommentsUrl(doc) {
+function findNextSearchUrl(doc) {
     const el = doc.querySelector('faceplate-partial[loading="lazy"]');
     const src = el && el.getAttribute('src');
     if (!src) return null;
@@ -86,7 +88,7 @@ async function fetchCommentsPage(url) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     return {
         comments: parseCommentCards(doc),
-        nextUrl: findNextCommentsUrl(doc)
+        nextUrl: findNextSearchUrl(doc)
     };
 }
 
@@ -227,6 +229,7 @@ async function loadComments(myGeneration, panel) {
             disconnectCommentsSentinel();
         } else {
             setStatus(panel, '');
+            rearmSentinel(panel);
         }
     } catch (err) {
         if (myGeneration !== generation) return;
